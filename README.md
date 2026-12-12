@@ -77,14 +77,16 @@ One request returns everything. The slider is client-only: it calls MapLibre `se
 
 Heatmap details:
 
-- Backend builds a grid over the routes' bounding box, keeps cells within ~30 mi of any route, caps it at 200 cells, and sends a continuous risk score 0-4 per cell per hour.
+- Backend builds a grid over the routes' bounding box, keeps cells within ~30 mi of any route (cells square on the ground; the grid coarsens evenly to stay at or under 150 cells), and sends a continuous risk score 0-4 per cell per hour.
 - It is drawn as blurred circles colored by the per-cell score, not a density heatmap, because density would make overlapping cells look riskier than they are.
 - Vite excludes `maplibre-gl` from dependency prebundling because its v6 worker is loaded relative to its own module.
 
 Weather API usage and caching:
 
-- Open-Meteo's free tier counts each coordinate as a call. Checkpoint weather is deduplicated on a 0.1 degree grid (~7 mi), and the heatmap is capped at 200 cells.
-- Geocoding (24 h) and weather (30 min) responses are cached with Django's in-process locmem cache. Redis would be the upgrade for multiple workers.
+- Open-Meteo's free tier counts each coordinate as a call. Checkpoint weather is deduplicated on a 0.1 degree grid (~7 mi), and the heatmap is capped at 150 cells.
+- Caching (Django in-process locmem): geocoding 24 h, TomTom routes 10 min, weather per location 30 min, so repeated or overlapping searches spend no extra quota. Redis would be the upgrade for multiple workers.
+- Geocoding and the two weather fetches (checkpoints, heatmap) run concurrently. Route geometry is thinned to one point per ~0.2 mi for the response (checkpoints use the full polyline): ~175 KB per search instead of ~550 KB.
+- Measured live (Chicago -> Minneapolis, 3 routes): ~7 s cold, of which ~4 s is TomTom truck routing; ~4 s when only the interval changes.
 
 ## Deploy
 

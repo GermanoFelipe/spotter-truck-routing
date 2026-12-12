@@ -1,12 +1,13 @@
 import json
 from datetime import datetime, timedelta, timezone
+from concurrent.futures import ThreadPoolExecutor
 from math import ceil
 
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
-from .geo import sample_checkpoints
+from .geo import sample_checkpoints, thin
 from .heatmap import corridor_cells, risk_score
 from .risk import LEVEL_NAMES, classify, rank_routes, summarize
 from .tomtom import UpstreamError, geocode, truck_routes
@@ -54,7 +55,9 @@ def routes(request):
         except ValueError:
             raise ValueError("Request body must be valid JSON")
         origin_q, dest_q, dep, load, interval = _parse(body)
-        origin, dest = geocode(origin_q), geocode(dest_q)
+        with ThreadPoolExecutor(max_workers=2) as ex:
+            fo, fd = ex.submit(geocode, origin_q), ex.submit(geocode, dest_q)
+            origin, dest = fo.result(), fd.result()
         if abs(origin["lat"] - dest["lat"]) < 0.01 and abs(origin["lon"] - dest["lon"]) < 0.01:
             raise ValueError("Origin and destination are the same place")
         found = truck_routes(origin, dest, dep, load)
@@ -67,7 +70,10 @@ def routes(request):
         # Snap to 0.1deg (~forecast grid) so Open-Meteo bills one call per unique cell, not per checkpoint
         keys = [(round(c["lat"], 1), round(c["lon"], 1)) for c in flat]
         uniq = list(dict.fromkeys(keys))
-        by_key = dict(zip(uniq, fetch_hourly(uniq, dep, hours)))
+        cells = corridor_cells([r["points"] for r in found], max_cells=150)
+        with ThreadPoolExecutor(max_workers=2) as ex:
+            fu, fg = ex.submit(fetch_hourly, uniq, dep, hours), ex.submit(fetch_hourly, cells, dep, HEATMAP_HOURS)
+            by_key, grid = dict(zip(uniq, fu.result())), fg.result()
         it = iter([by_key[k] for k in keys])
         out = []
         for r in found:
@@ -85,12 +91,10 @@ def routes(request):
             out.append({
                 "id": r["id"], "distance_miles": round(r["distance_m"] / 1609.344, 1),
                 "duration_s": round(r["duration_s"]), "arrival": _iso(dep + timedelta(seconds=r["duration_s"])),
-                "geometry": [[round(lon, 5), round(lat, 5)] for lat, lon in r["points"]],
+                "geometry": [[round(lon, 5), round(lat, 5)] for lat, lon in thin(r["points"])],
                 "summary": summarize(cps), "checkpoints": cps,
             })
 
-        cells = corridor_cells([r["points"] for r in found], max_cells=200)
-        grid = fetch_hourly(cells, dep, HEATMAP_HOURS)
         base = dep.replace(minute=0, second=0)
         notes = [f"TomTom returned {len(found)} route" + ("" if len(found) == 1 else "s") + "."] if len(found) < 3 else []
         return JsonResponse({

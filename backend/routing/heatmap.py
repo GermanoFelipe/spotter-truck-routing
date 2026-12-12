@@ -1,5 +1,5 @@
 from bisect import bisect_right
-from math import ceil, sqrt
+from math import ceil, cos, radians, sqrt
 
 from .geo import haversine_miles
 from .risk import classify, rain_level, snow_level, wind_level
@@ -35,13 +35,14 @@ def corridor_cells(routes_points, max_cells=300, radius_miles=30):
     lats, lons = [p[0] for p in pts], [p[1] for p in pts]
     lat0, lat1, lon0, lon1 = min(lats) - 0.3, max(lats) + 0.3, min(lons) - 0.3, max(lons) + 0.3
     step = max(round(sqrt((lat1 - lat0) * (lon1 - lon0) / 900), 2), 0.1)
-    cells = []
-    for i in range(ceil((lat1 - lat0) / step) + 1):
-        for j in range(ceil((lon1 - lon0) / step) + 1):
-            c = (round(lat0 + i * step, 2), round(lon0 + j * step, 2))
-            if any(haversine_miles(c, p) <= radius_miles for p in pts):
-                cells.append(c)
-    if len(cells) > max_cells:
-        n = ceil(len(cells) / max_cells)
-        cells = cells[::n]
-    return cells
+    shrink = cos(radians((lat0 + lat1) / 2))  # widen lon step so cells are square on the ground
+    while True:
+        cells, lon_step = [], step / shrink
+        for i in range(ceil((lat1 - lat0) / step) + 1):
+            for j in range(ceil((lon1 - lon0) / lon_step) + 1):
+                c = (round(lat0 + i * step, 2), round(lon0 + j * lon_step, 2))
+                if any(haversine_miles(c, p) <= radius_miles for p in pts):
+                    cells.append(c)
+        if len(cells) <= max_cells:
+            return cells
+        step *= 1.25

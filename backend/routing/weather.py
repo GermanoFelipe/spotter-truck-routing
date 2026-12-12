@@ -11,9 +11,6 @@ BATCH = 100  # shortcut: URL length caps coords per request, switch to POST/comm
 
 
 def _batch(coords, start, hours):
-    ck = "wx:" + hashlib.sha1(repr((coords, start.isoformat(), hours)).encode()).hexdigest()
-    if (hit := cache.get(ck)) is not None:
-        return hit
     end = start + timedelta(hours=hours - 1)
     data = get_json("Open-Meteo", URL, {
         "latitude": ",".join(f"{c[0]:.4f}" for c in coords),
@@ -36,15 +33,27 @@ def _batch(coords, start, hours):
                 "snow": col(d["hourly"], "snowfall")} for d in data]
     except (KeyError, TypeError) as e:
         raise UpstreamError("Open-Meteo returned an unexpected payload") from e
-    cache.set(ck, out, 1800)
     return out
+
+
+def _key(c, start, hours):
+    return "wx:" + hashlib.sha1(repr((round(c[0], 4), round(c[1], 4), start.isoformat(), hours)).encode()).hexdigest()
 
 
 def fetch_hourly(coords, start, hours):
     start = start.replace(minute=0, second=0, microsecond=0)
-    batches = [coords[i:i + BATCH] for i in range(0, len(coords), BATCH)]
-    with ThreadPoolExecutor(max_workers=4) as ex:
-        return [r for res in ex.map(lambda b: _batch(b, start, hours), batches) for r in res]
+    keys = [_key(c, start, hours) for c in coords]
+    have = cache.get_many(keys)
+    miss = list(dict.fromkeys(k for k in keys if k not in have))
+    first = {k: c for k, c in zip(reversed(keys), reversed(coords))}
+    if miss:
+        batches = [miss[i:i + BATCH] for i in range(0, len(miss), BATCH)]
+        with ThreadPoolExecutor(max_workers=4) as ex:
+            res = list(ex.map(lambda b: _batch([first[k] for k in b], start, hours), batches))
+        fresh = dict(zip(miss, (r for rs in res for r in rs)))
+        cache.set_many(fresh, 1800)
+        have.update(fresh)
+    return [have[k] for k in keys]
 
 
 def value_at(series, start, when):

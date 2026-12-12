@@ -66,7 +66,13 @@ export default function MapView({ result, selectedRouteId, onSelectRoute, hour }
     const bounds = new maplibregl.LngLatBounds();
     result.routes.forEach((r) => r.geometry.forEach((p) => bounds.extend(p)));
     const fc = (features) => ({ type: "FeatureCollection", features });
-    return { routes: fc(routes), checkpoints: fc(checkpoints), heat: fc(heat), bounds };
+    // Circle radius that covers one grid cell on the ground at every zoom (doubles per zoom level).
+    const lats = [...new Set(result.heatmap.cells.map((c) => c.lat))].sort((a, b) => a - b);
+    const stepDeg = lats.length > 1 ? Math.min(...lats.slice(1).map((v, i) => v - lats[i])) : 0.5;
+    const metersPerPxZ0 = (40075016 * Math.cos((bounds.getCenter().lat * Math.PI) / 180)) / 512;
+    const r0 = (stepDeg * 111320 * 1.1) / metersPerPxZ0;
+    const heatRadius = ["interpolate", ["exponential", 2], ["zoom"], 0, r0, 20, r0 * 2 ** 20];
+    return { routes: fc(routes), checkpoints: fc(checkpoints), heat: fc(heat), bounds, heatRadius };
   }, [result]);
 
   // create the map once
@@ -135,6 +141,7 @@ export default function MapView({ result, selectedRouteId, onSelectRoute, hour }
       map.getSource("routes").setData(data?.routes ?? EMPTY);
       map.getSource("checkpoints").setData(data?.checkpoints ?? EMPTY);
       map.getSource("heat").setData(data?.heat ?? EMPTY);
+      if (data) map.setPaintProperty("heat", "circle-radius", data.heatRadius);
       if (data) map.fitBounds(data.bounds, { padding: { top: 60, bottom: 110, left: 60, right: 60 }, duration: 600 });
     };
     if (ready.current) apply();

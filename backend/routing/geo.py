@@ -9,6 +9,16 @@ def haversine_miles(a, b):
     return 2 * EARTH_RADIUS_MI * asin(sqrt(h))
 
 
+def thin(points, min_miles=0.2):
+    if len(points) < 3:
+        return list(points)
+    out = [points[0]]
+    for p in points[1:-1]:
+        if haversine_miles(out[-1], p) >= min_miles:
+            out.append(p)
+    return out + [points[-1]]
+
+
 def sample_checkpoints(points, times_s, interval_miles):
     cum = [0.0]
     for a, b in zip(points, points[1:]):

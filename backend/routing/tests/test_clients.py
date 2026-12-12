@@ -68,7 +68,7 @@ def test_fetch_hourly_batches_and_shapes(monkeypatch):
 
     monkeypatch.setattr(requests, "get", fake)
     start = datetime(2026, 12, 13, 14, 20, tzinfo=timezone.utc)
-    out = weather.fetch_hourly([(1.0, 2.0)] * 150, start, 2)
+    out = weather.fetch_hourly([(i / 100, 2.0) for i in range(150)], start, 2)
     assert sorted(calls) == [50, 100] and len(out) == 150
     assert out[0] == {"wind": [5.0, 0.0], "rain": [0.0, 0.0], "snow": [0.0, 1.0]}
     assert len(weather.fetch_hourly([(9.0, 9.0)], start, 2)) == 1  # object response
@@ -103,3 +103,19 @@ def test_value_at_rounds_to_nearest_hour():
     assert weather.value_at(s, st, st.replace(minute=29))[0] == 1
     assert weather.value_at(s, st, st.replace(minute=31))[0] == 2
     assert weather.value_at(s, st, st.replace(hour=20))[0] == 2
+
+
+def test_fetch_hourly_per_location_cache(monkeypatch):
+    calls = []
+
+    def fake(url, params=None, timeout=None):
+        lats = params["latitude"].split(",")
+        calls.append(lats)
+        return Resp([{"hourly": {"wind_speed_10m": [float(la)] * 2, "rain": [0, 0], "snowfall": [0, 0]}} for la in lats])
+
+    monkeypatch.setattr(requests, "get", fake)
+    start = datetime(2026, 12, 13, 14, 20, tzinfo=timezone.utc)
+    weather.fetch_hourly([(1.0, 2.0), (3.0, 4.0)], start, 2)
+    out = weather.fetch_hourly([(3.0, 4.0), (5.0, 6.0), (1.0, 2.0)], start, 2)
+    assert calls[1] == ["5.0000"]
+    assert [o["wind"][0] for o in out] == [3.0, 5.0, 1.0]

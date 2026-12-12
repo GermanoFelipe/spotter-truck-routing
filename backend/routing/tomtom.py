@@ -1,3 +1,4 @@
+import hashlib
 import os
 from urllib.parse import quote
 
@@ -32,7 +33,7 @@ def _key():
 
 
 def geocode(query):
-    ck = "geo:" + query.lower()
+    ck = "geo:" + hashlib.sha1(query.strip().lower().encode()).hexdigest()
     if (hit := cache.get(ck)) is not None:
         return hit
     data = get_json("TomTom", f"{BASE}/search/2/search/{quote(query, safe='')}.json", {"key": _key(), "limit": 1})
@@ -63,6 +64,10 @@ def _times(n, progress, duration):
 
 
 def truck_routes(origin, dest, depart, load_lb):
+    # TomTom truck routing is the slowest step (~4 s); reruns (e.g. a new interval) reuse it.
+    ck = "route:" + hashlib.sha1(repr((origin["lat"], origin["lon"], dest["lat"], dest["lon"], depart.isoformat(), load_lb)).encode()).hexdigest()
+    if (hit := cache.get(ck)) is not None:
+        return hit
     params = [
         ("key", _key()), ("travelMode", "truck"), ("vehicleCommercial", "true"),
         ("vehicleWeight", round((load_lb + 35000) * 0.45359237)),
@@ -88,4 +93,5 @@ def truck_routes(origin, dest, depart, load_lb):
         raise UpstreamError("TomTom returned an unexpected routing payload") from e
     if not out:
         raise ValueError("No route found between those locations")
+    cache.set(ck, out, 600)
     return out

@@ -39,3 +39,11 @@ def test_segments_sum_irregular():
     total = sum(haversine_miles(a, b) for a, b in zip(pts, pts[1:]))
     cps = sample_checkpoints(pts, [0, 1000, 3000, 4000], 37)
     assert sum(c["segment_miles"] for c in cps) == pytest.approx(total, abs=0.01)
+
+
+def test_thin():
+    from routing.geo import thin
+    pts = [(0, i * 0.001) for i in range(1000)]  # ~0.069 mi apart
+    t = thin(pts)
+    assert t[0] == pts[0] and t[-1] == pts[-1] and 2 < len(t) < 400
+    assert thin(pts[:2]) == pts[:2]
