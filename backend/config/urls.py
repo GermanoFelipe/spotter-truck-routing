@@ -5,5 +5,6 @@ from routing import views
 
 urlpatterns = [
     path("api/routes", views.routes),
+    path("api/assess", views.assess),
     path("api/health", lambda request: JsonResponse({"ok": True})),
 ]

@@ -14,7 +14,7 @@ Built with AI assistance (Claude) and reviewed by the author.
 
 ## Stack
 
-React + Vite + MapLibre GL JS (OpenFreeMap tiles) on the front; Django (no database) on the back. External APIs: TomTom (routing, geocoding), Open-Meteo (weather).
+React + Vite + MapLibre GL JS (OpenFreeMap tiles) on the front; Django (no database) on the back. External APIs: TomTom (routing, geocoding; server-side), Open-Meteo (weather; fetched by the browser).
 
 ## Local setup
 
@@ -68,12 +68,16 @@ Open http://localhost:5173. Vite proxies `/api` to http://127.0.0.1:8000.
 ## Architecture
 
 ```
-POST /api/routes  ->  geocode -> TomTom routes -> checkpoints -> Open-Meteo -> risk -> rank
-                      + corridor grid -> 49 hourly risk scores per cell
-                  <-  one JSON payload: routes, checkpoints, summaries, heatmap
+1. POST /api/routes  ->  geocode -> TomTom routes -> checkpoints (+ corridor grid)
+                     <-  routes, checkpoints (with a `wx` index), weather_request (points + hours)
+2. Browser           ->  Open-Meteo (batches of <=100 points, <=4 concurrent)
+3. POST /api/assess  ->  routes + the fetched weather -> risk -> rank -> 49 hourly heatmap scores per cell
+                     <-  ranked routes, checkpoint levels, summaries, heatmap
 ```
 
-One request returns everything. The slider is client-only: it calls MapLibre `setPaintProperty` to switch which hour's score the layer reads. No network, no data upload (measured: 49 hour changes in about 60 ms).
+Why two phases: Render's free instances share outbound IPs, and Open-Meteo's free quota is per IP, so server-side weather calls were answered with HTTP 429. The browser fetches Open-Meteo with the user's own IP instead. Django still owns all the logic (ETAs, classification, ranking, heatmap scores); the browser only moves weather data. Because `/api/assess` receives client-supplied data, it trusts none of it: it checks load, route and checkpoint counts, `wx` indexes, weather list lengths, series length against the requested hours, that every number is finite and within a sane cap, and that ETAs parse; anything else is a 400.
+
+The slider is client-only: it calls MapLibre `setPaintProperty` to switch which hour's score the layer reads. No network, no data upload (measured: 49 hour changes in about 60 ms).
 
 Heatmap details:
 
@@ -83,10 +87,9 @@ Heatmap details:
 
 Weather API usage and caching:
 
-- Open-Meteo's free tier counts each coordinate as a call. Checkpoint weather is deduplicated on a 0.1 degree grid (~7 mi), and the heatmap is capped at 150 cells.
-- Caching (Django in-process locmem): geocoding 24 h, TomTom routes 10 min, weather per location 30 min, so repeated or overlapping searches spend no extra quota. Redis would be the upgrade for multiple workers.
-- Geocoding and the two weather fetches (checkpoints, heatmap) run concurrently. Route geometry is thinned to one point per ~0.2 mi for the response (checkpoints use the full polyline): ~175 KB per search instead of ~550 KB.
-- Measured live (Chicago -> Minneapolis, 3 routes): ~7 s cold, of which ~4 s is TomTom truck routing; ~4 s when only the interval changes.
+- Checkpoint weather points are deduplicated on a 0.1 degree grid (~7 mi) and the heatmap is capped at 150 cells, which keeps the browser's Open-Meteo calls few.
+- Caching (Django in-process locmem): geocoding 24 h and TomTom routes 10 min. There is no server-side weather cache.
+- Geocoding runs concurrently. Route geometry is thinned to one point per ~0.2 mi for the response (checkpoints use the full polyline): ~175 KB per search instead of ~550 KB.
 
 ## Deploy
 
@@ -100,6 +103,5 @@ Secrets live only in environment variables.
 - Locmem cache is per process; use Redis if scaled.
 - Routes are not colored by segment risk; only checkpoints are.
 - Gusts as a separate risk factor (wind uses sustained speed).
-- Prefetch forecasts server-side instead of per request.
 - End-to-end tests (current tests are backend unit/view tests).
 - Departure limited to 7 days; weather at ETA uses the nearest forecast hour.

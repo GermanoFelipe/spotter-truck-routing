@@ -57,23 +57,6 @@ def test_truck_routes_params_and_interpolation(monkeypatch):
     assert r[0]["times_s"] == [0, 100, 200, 300, 400] and r[0]["distance_m"] == 1000
 
 
-def test_fetch_hourly_batches_and_shapes(monkeypatch):
-    calls = []
-
-    def fake(url, params=None, timeout=None):
-        n = len(params["latitude"].split(","))
-        calls.append(n)
-        one = {"hourly": {"wind_speed_10m": [5, None], "rain": [0, 0], "snowfall": [0, 1]}}
-        return Resp(one if n == 1 else [one] * n)
-
-    monkeypatch.setattr(requests, "get", fake)
-    start = datetime(2026, 12, 13, 14, 20, tzinfo=timezone.utc)
-    out = weather.fetch_hourly([(i / 100, 2.0) for i in range(150)], start, 2)
-    assert sorted(calls) == [50, 100] and len(out) == 150
-    assert out[0] == {"wind": [5.0, 0.0], "rain": [0.0, 0.0], "snow": [0.0, 1.0]}
-    assert len(weather.fetch_hourly([(9.0, 9.0)], start, 2)) == 1  # object response
-
-
 def test_timeout_and_http_error(monkeypatch):
     def boom(*a, **k):
         raise requests.Timeout()
@@ -81,8 +64,6 @@ def test_timeout_and_http_error(monkeypatch):
     monkeypatch.setattr(requests, "get", boom)
     with pytest.raises(UpstreamError, match="TomTom"):
         tomtom.geocode("x")
-    with pytest.raises(UpstreamError, match="Open-Meteo"):
-        weather.fetch_hourly([(1.0, 1.0)], datetime(2026, 1, 1, tzinfo=timezone.utc), 2)
     monkeypatch.setattr(requests, "get", lambda *a, **k: Resp({}, 500))
     with pytest.raises(UpstreamError):
         tomtom.geocode("y")
@@ -90,8 +71,8 @@ def test_timeout_and_http_error(monkeypatch):
 
 def test_429_message(monkeypatch):
     monkeypatch.setattr(requests, "get", lambda *a, **k: Resp({}, 429))
-    with pytest.raises(UpstreamError, match="Open-Meteo rate limit reached"):
-        weather.fetch_hourly([(1.0, 1.0)], datetime(2026, 1, 1, tzinfo=timezone.utc), 2)
+    with pytest.raises(UpstreamError, match="TomTom rate limit reached"):
+        tomtom.geocode("z")
     monkeypatch.setattr(requests, "get", lambda *a, **k: Resp({}, 500))
     with pytest.raises(UpstreamError, match=r"TomTom request failed \(HTTP 500\)"):
         tomtom.geocode("z")
@@ -103,19 +84,3 @@ def test_value_at_rounds_to_nearest_hour():
     assert weather.value_at(s, st, st.replace(minute=29))[0] == 1
     assert weather.value_at(s, st, st.replace(minute=31))[0] == 2
     assert weather.value_at(s, st, st.replace(hour=20))[0] == 2
-
-
-def test_fetch_hourly_per_location_cache(monkeypatch):
-    calls = []
-
-    def fake(url, params=None, timeout=None):
-        lats = params["latitude"].split(",")
-        calls.append(lats)
-        return Resp([{"hourly": {"wind_speed_10m": [float(la)] * 2, "rain": [0, 0], "snowfall": [0, 0]}} for la in lats])
-
-    monkeypatch.setattr(requests, "get", fake)
-    start = datetime(2026, 12, 13, 14, 20, tzinfo=timezone.utc)
-    weather.fetch_hourly([(1.0, 2.0), (3.0, 4.0)], start, 2)
-    out = weather.fetch_hourly([(3.0, 4.0), (5.0, 6.0), (1.0, 2.0)], start, 2)
-    assert calls[1] == ["5.0000"]
-    assert [o["wind"][0] for o in out] == [3.0, 5.0, 1.0]

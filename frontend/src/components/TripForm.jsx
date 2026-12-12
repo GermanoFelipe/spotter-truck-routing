@@ -7,7 +7,7 @@ function nextHour() {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:00`;
 }
 
-export default function TripForm({ onSubmit, loading, error }) {
+export default function TripForm({ onSubmit, loading, stage, error }) {
   const [origin, setOrigin] = useState("");
   const [destination, setDestination] = useState("");
   const [departure, setDeparture] = useState(nextHour);
@@ -59,7 +59,7 @@ export default function TripForm({ onSubmit, loading, error }) {
       {error && <p className="error" role="alert">{error}</p>}
       <button className="primary" type="submit" disabled={loading}>
         {loading && <span className="spinner" aria-hidden="true" />}
-        {loading ? "Planning routes…" : "Compare routes"}
+        {loading ? stage || "Planning routes…" : "Compare routes"}
       </button>
     </form>
   );
