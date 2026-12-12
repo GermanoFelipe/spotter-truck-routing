@@ -2,11 +2,11 @@
 
 Spotter AI Full Stack Developer take-home. Enter an origin, destination, departure time and load weight. The app fetches up to three truck routes, checks the forecast at each checkpoint at the truck's ETA, scores the risk, and recommends the safest route. A risk heatmap along the corridor has a 0-48 h slider.
 
-- Hosted app: `TODO: <vercel url>` (Render free instances sleep after inactivity; the first request can take ~30-50 s)
+- Hosted app: https://spotter-truck-routing-sandy.vercel.app (Render free instances sleep after inactivity; the first request can take ~30-50 s)
 - Loom walkthrough: `TODO: <loom url>` (outline in [docs/loom-outline.md](docs/loom-outline.md))
 - Author: Felipe Germano
 
-![Screenshot](docs/screenshot.png) <!-- TODO: add docs/screenshot.png -->
+![Screenshot](docs/screenshot.png)
 
 ## How this was built
 
