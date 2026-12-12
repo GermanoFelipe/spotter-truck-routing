@@ -1,0 +1,5 @@
+{
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "https://spotter-truck-routing.onrender.com/api/$1" }
+  ]
+}
