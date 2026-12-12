@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: spotter-truck-routing
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn config.wsgi
+    healthCheckPath: /api/health
+    envVars:
+      - key: TOMTOM_API_KEY
+        sync: false
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: DJANGO_DEBUG
+        value: "0"
