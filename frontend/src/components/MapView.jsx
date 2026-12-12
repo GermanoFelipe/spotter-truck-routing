@@ -1,7 +1,11 @@
 import { useEffect, useMemo, useRef } from "react";
 import * as maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
+// The production bundle does not ship maplibre's worker next to its module; emit it as an asset.
+import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { RISK_COLORS, formatTime } from "../risk.js";
+
+maplibregl.setWorkerUrl(workerUrl);
 
 const EMPTY = { type: "FeatureCollection", features: [] };
 const heatVal = (hour) => ["get", "h" + hour];
